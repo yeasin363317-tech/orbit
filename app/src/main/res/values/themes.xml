@@ -1,10 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Orbit" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E1116</item>
-        <item name="android:statusBarColor">#0E1116</item>
-        <item name="android:navigationBarColor">#0E1116</item>
-        <item name="android:colorAccent">#F2B544</item>
+        <item name="android:windowBackground">@color/orbit_bg</item>
+        <item name="android:statusBarColor">@color/orbit_bg</item>
+        <item name="android:navigationBarColor">@color/orbit_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">@color/orbit_amber</item>
         <item name="android:fontFamily">sans</item>
+        <item name="android:alertDialogTheme">@style/Theme.Orbit.Dialog</item>
+    </style>
+
+    <style name="Theme.Orbit.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:colorBackgroundFloating">@color/orbit_surface</item>
+        <item name="android:colorAccent">@color/orbit_amber</item>
+        <item name="android:textColorPrimary">@color/orbit_ink</item>
+        <item name="android:textColorSecondary">@color/orbit_muted</item>
+        <item name="android:textColorAlertDialogListItem">@color/orbit_ink</item>
     </style>
 </resources>

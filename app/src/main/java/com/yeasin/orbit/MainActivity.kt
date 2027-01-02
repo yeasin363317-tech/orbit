@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +18,8 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.webkit.WebResourceError
 import android.view.animation.DecelerateInterpolator
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -57,6 +60,10 @@ class MainActivity : Activity() {
     private var pendingExportPass: String? = null
     private var pendingImportPass: String? = null
     private var unlocked = false
+    private val paintedIds = HashSet<String>()
+    private val failedIds = HashSet<String>()
+    private var overlay: LoadingOverlay? = null
+    private var overlayAccountId: String? = null
 
     private val providers = listOf(
         Provider("muse", "Muse", "https://www.meta.ai", Color.parseColor("#7AA7E8"), "M", R.drawable.logo_muse),
@@ -73,7 +80,31 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(bg) }
         setContentView(root)
+        applySystemBarInsets()
         if (pinHash() != null && !unlocked) showPinLock() else showHome()
+    }
+
+    /**
+     * Android 15+ draws apps edge to edge and ignores statusBarColor. Padding the one root view
+     * keeps every screen clear of the status bar, cutout, navigation bar and keyboard, and the
+     * root's dark background shows behind the system bars.
+     */
+    private fun applySystemBarInsets() {
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val i = insets.getInsets(WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                v.setPadding(i.left, i.top, i.right, i.bottom)
+                WindowInsets.CONSUMED
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                @Suppress("DEPRECATION")
+                insets.consumeSystemWindowInsets()
+            }
+        }
     }
 
     // ---------- storage ----------
@@ -140,9 +171,9 @@ class MainActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
         setOnClickListener { onClick() }
     }
-    private fun input(hintText: String, password: Boolean = false, multi: Boolean = false) = EditText(this).apply {
+    private fun input(hintText: String, password: Boolean = false, multi: Boolean = false, fill: Int = surface) = EditText(this).apply {
         hint = hintText; setHintTextColor(muted); setTextColor(ink); textSize = 16f
-        background = GradientDrawable().apply { setColor(surface); cornerRadius = dp(14).toFloat() }
+        background = GradientDrawable().apply { setColor(fill); cornerRadius = dp(14).toFloat() }
         setPadding(dp(16), dp(14), dp(16), dp(14))
         if (password) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         if (multi) { minLines = 3; gravity = Gravity.TOP }
@@ -177,7 +208,7 @@ class MainActivity : Activity() {
     private fun bottomNav(active: String): LinearLayout {
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; setBackgroundColor(surface)
-            setPadding(dp(8), dp(6), dp(8), dp(10))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         val items = listOf(
             Triple("home", R.drawable.ic_orbit_home, "Home"),
@@ -330,8 +361,9 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle(a.name)
             .setItems(arrayOf("Rename", "Remove account")) { _, which ->
                 if (which == 0) {
-                    val et = input("Account name").apply { setText(a.name) }
-                    AlertDialog.Builder(this).setTitle("Rename").setView(et)
+                    val et = input("Account name", fill = surface2).apply { setText(a.name) }
+                    val box = LinearLayout(this).apply { setPadding(dp(20), dp(12), dp(20), 0); addView(et) }
+                    AlertDialog.Builder(this).setTitle("Rename").setView(box)
                         .setPositiveButton("Save") { _, _ ->
                             val list = accounts(); list.firstOrNull { it.id == a.id }?.name = et.text.toString().ifBlank { a.name }
                             saveAccounts(list); showHome()
@@ -346,7 +378,7 @@ class MainActivity : Activity() {
     }
     private fun removeAccount(a: Account) {
         saveAccounts(accounts().filter { it.id != a.id })
-        webViews.remove(a.id)?.destroy()
+        webViews.remove(a.id)?.let { destroyWebView(a.id, it) }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             try { ProfileStore.getInstance().getProfile(a.id)?.let { ProfileStore.getInstance().deleteProfile(a.id) } } catch (_: Exception) {}
         }
@@ -379,8 +411,8 @@ class MainActivity : Activity() {
         show(pageWithNav("home", sv), "add")
     }
     private fun addAccountFlow(p: Provider) {
-        val nameEt = input("Name, e.g. ${p.name} 1")
-        val urlEt = input("Site URL, e.g. https://example.com")
+        val nameEt = input("Name, e.g. ${p.name} 1", fill = surface2)
+        val urlEt = input("Site URL, e.g. https://example.com", fill = surface2)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(10), dp(20), 0) }
         box.addView(nameEt)
         if (p.id == "custom") { box.addView(spacer(10)); box.addView(urlEt) }
@@ -404,6 +436,8 @@ class MainActivity : Activity() {
             webViews.remove(a.id); webViews[a.id] = wv; return wv
         }
         val wv = WebView(this)
+        wv.setBackgroundColor(bg)
+        paintedIds.remove(a.id); failedIds.remove(a.id)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             try {
                 val store = ProfileStore.getInstance()
@@ -422,6 +456,13 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageCommitVisible(view: WebView, url: String) = pagePainted(a.id)
+            override fun onPageFinished(view: WebView, url: String) = pagePainted(a.id)
+            override fun onReceivedError(view: WebView, req: WebResourceRequest, error: WebResourceError) {
+                if (!req.isForMainFrame || a.id in paintedIds) return
+                failedIds.add(a.id)
+                if (overlayAccountId == a.id) overlay?.showError()
+            }
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                 val u = req.url.toString()
                 if (u.startsWith("http://") || u.startsWith("https://")) return false
@@ -433,9 +474,23 @@ class MainActivity : Activity() {
         while (webViews.size > 3) {
             val eldest = webViews.entries.first()
             if (eldest.key == a.id) break
-            webViews.remove(eldest.key); eldest.value.destroy()
+            webViews.remove(eldest.key); destroyWebView(eldest.key, eldest.value)
         }
         return wv
+    }
+    private fun destroyWebView(id: String, wv: WebView) {
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        wv.destroy()
+        paintedIds.remove(id); failedIds.remove(id)
+    }
+    /** First paint reached: remember it and fade the loading overlay away. */
+    private fun pagePainted(id: String) {
+        if (id in failedIds) return
+        paintedIds.add(id)
+        if (overlayAccountId == id) {
+            overlay?.dismiss()
+            overlay = null; overlayAccountId = null
+        }
     }
     private fun vaultSave(a: Account) {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
@@ -480,8 +535,8 @@ class MainActivity : Activity() {
         chipScroll.addView(chips)
         page.addView(chipScroll)
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true; visibility = View.GONE
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(amber)
+            max = 100; visibility = View.INVISIBLE
+            progressTintList = android.content.res.ColorStateList.valueOf(amber)
         }
         page.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
         val holder = FrameLayout(this)
@@ -490,8 +545,21 @@ class MainActivity : Activity() {
         holder.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, p: Int) {
-                progress.visibility = if (p in 1..99) View.VISIBLE else View.GONE
+                progress.progress = p
+                progress.visibility = if (p in 1..99) View.VISIBLE else View.INVISIBLE
+                if (overlayAccountId == a.id) overlay?.setProgress(p)
             }
+        }
+        overlay = null; overlayAccountId = null
+        if (a.id !in paintedIds) {
+            val loading = LoadingOverlay(this, avatar(providerOf(a), 72), a.name) {
+                failedIds.remove(a.id)
+                wv.loadUrl(a.url)
+            }
+            loading.setProgress(wv.progress)
+            if (a.id in failedIds) loading.showError()
+            holder.addView(loading, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            overlay = loading; overlayAccountId = a.id
         }
         page.addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         show(page, "chat")
@@ -641,7 +709,7 @@ class MainActivity : Activity() {
         col.addView(tv("Backup holds your account list, encrypted with AES-256-GCM. Sessions stay in each container; after import you sign in again on the new phone. That is deliberate — a backup file should never carry live sessions.", 12f, muted))
         col.addView(spacer(20))
         val about = card()
-        about.addView(tv("Orbit 0.1.0", 15f, ink, true)); about.addView(spacer(4))
+        about.addView(tv("Orbit 0.1.1", 15f, ink, true)); about.addView(spacer(4))
         about.addView(tv("All your AI, around you. No server, no analytics, no telemetry. The only network traffic is the AI sites you open.", 13f, muted))
         col.addView(about)
         show(pageWithNav("settings", sv), "settings")

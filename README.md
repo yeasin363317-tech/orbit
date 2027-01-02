@@ -9,7 +9,7 @@
 <p>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android-3DDC84">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-native-7F52FF">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0-F2B544">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.1-F2B544">
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue">
   <img alt="Privacy" src="https://img.shields.io/badge/server-none%2C%20ever-111111">
   <img alt="Made in Bangladesh" src="https://img.shields.io/badge/Made%20in-Bangladesh-006A4E">
@@ -85,7 +85,7 @@ gradle assembleDebug
 - Google sign-in inside WebView may be blocked by Google policy for some providers, notably Gemini. Test your sign-in flow after installing.
 - Using multiple accounts to dodge provider limits can violate provider terms and may get accounts limited or banned. Orbit is a container and switcher; how accounts are used is your responsibility.
 - Provider sites change; containers may need updates when they do.
-- v0.1.0 is a first build. It has not yet passed a full on-device test cycle; see the open change-log issue for the phone-test checklist.
+- v0.1.1 fixes the first on-device bugs (keyboard overlap, white dialogs, splash/black frame, white flash on account switch, launcher icon, blank screens after switch, Settings/bottom-bar overlap, bottom-tab and status-bar insets). It has not yet passed the KM5 retest; see the open change-log issue for the phone-test checklist.
 
 </details>
 

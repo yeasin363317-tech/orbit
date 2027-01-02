@@ -57,6 +57,13 @@ object OrbitMotion {
             .setDuration(switchMs(context)).setInterpolator(easeOut).start()
     }
 
+    /** Loading overlay exit: fade on the account-switch timing. */
+    fun fadeOut(context: Context, view: View, onDone: () -> Unit) {
+        if (reducedMotion(context)) { onDone(); return }
+        view.animate().alpha(0f).setDuration(switchMs(context))
+            .setInterpolator(easeInOut).withEndAction(onDone).start()
+    }
+
     /** List item appear: fade + small rise, staggered by index (capped). */
     fun appearItem(context: Context, view: View, index: Int) {
         if (reducedMotion(context)) return

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="orbit_bg">#0E1116</color>
+    <color name="orbit_surface">#171C24</color>
+    <color name="orbit_ink">#EDF1F5</color>
+    <color name="orbit_muted">#9AA7B4</color>
+    <color name="orbit_amber">#F2B544</color>
+</resources>
